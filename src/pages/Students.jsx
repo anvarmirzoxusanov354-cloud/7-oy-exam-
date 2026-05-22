@@ -41,7 +41,7 @@ const Students = () => {
   const [showArchived, setShowArchived] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [filterGuruh, setFilterGuruh] = useState('');
-  const [form, setForm] = useState({ name: '', phone: '+998', email: '', born: '', guruh: '', manzil: '', avatarName: '', password: '' });
+  const [form, setForm] = useState({ name: '', phone: '+998', email: '', born: '', guruh: '', guruhIds: [], manzil: '', avatarName: '', password: '' });
   const fileInputRef = useRef(null);
 
   const [availableGroups, setAvailableGroups] = useState([]);
@@ -133,6 +133,7 @@ const Students = () => {
             id: s.id || s._id || i + 1,
             name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.name || s.fullName || s.full_name || '',
             guruhlar: s.groups ? s.groups.map(g => typeof g === 'object' ? (g.name || '') : g) : (s.group ? [s.group] : []),
+            guruhIds: s.groups ? s.groups.map(g => typeof g === 'object' ? (g.id || g._id) : g) : [],
             phone: s.phone || '',
             email: s.email || '',
             born: (() => {
@@ -181,12 +182,12 @@ const Students = () => {
   const deleteOne = id => setStudents(p => p.filter(s => s.id !== id));
   const archiveOne = id => setStudents(p => p.map(s => s.id === id ? { ...s, archived: !s.archived } : s));
 
-  const resetForm = () => setForm({ name: '', phone: '+998', email: '', born: '', guruh: '', manzil: '', avatarName: '', password: '' });
+  const resetForm = () => setForm({ name: '', phone: '+998', email: '', born: '', guruh: '', guruhIds: [], manzil: '', avatarName: '', password: '' });
 
   const openAdd  = ()  => { setEditId(null); resetForm(); setDrawerOpen(true); };
   const openEdit = (s) => {
     setEditId(s.id);
-    setForm({ name: s.name, phone: s.phone, email: s.email, born: s.born, guruh: (s.guruhlar || []).join(', '), manzil: s.manzil, avatarName: '', password: '' });
+    setForm({ name: s.name, phone: s.phone, email: s.email, born: s.born, guruh: (s.guruhlar || []).join(', '), guruhIds: s.guruhIds || [], manzil: s.manzil, avatarName: '', password: '' });
     setDrawerOpen(true);
   };
 
@@ -198,13 +199,12 @@ const Students = () => {
       // Local edit
       setStudents(p => p.map(s => s.id === editId ? { ...s, name: form.name.trim(), phone: form.phone, email: form.email, born: form.born, guruhlar, manzil: form.manzil } : s));
     } else {
-      // POST yangi talaba
+      // POST yangi talaba — multipart/form-data
       try {
         const token = localStorage.getItem('accessToken');
-        
+
         let isoDate = null;
         if (form.born) {
-          // Normalize separators to dot
           const cleanBorn = form.born.replace(/\//g, '.');
           const parts = cleanBorn.split('.');
           if (parts.length === 3) {
@@ -212,20 +212,18 @@ const Students = () => {
             const month = parts[1].padStart(2, '0');
             const year = parts[2];
             if (year.length === 4 && day.length === 2 && month.length === 2) {
-              isoDate = `${year}-${month}-${day}T00:00:00.000Z`;
+              isoDate = `${year}-${month}-${day}`;
             }
           }
           if (!isoDate) {
-            try { 
+            try {
               const d = new Date(form.born);
-              if (!isNaN(d)) {
-                isoDate = d.toISOString();
-              }
+              if (!isNaN(d)) isoDate = d.toISOString().slice(0, 10);
             } catch { /* ignore */ }
           }
         }
 
-        // Clean phone number format
+        // Telefon raqamini tozalash
         let cleanPhone = form.phone.replace(/[\s\(\)\-]/g, '');
         if (cleanPhone.startsWith('998') && cleanPhone.length === 12) {
           cleanPhone = '+' + cleanPhone;
@@ -233,22 +231,23 @@ const Students = () => {
           cleanPhone = '+998' + cleanPhone;
         }
 
+        // FormData orqali yuborish (Swagger: multipart/form-data)
+        const fd = new FormData();
+        fd.append('full_name', form.name.trim());
+        fd.append('phone', cleanPhone);
+        if (form.email) fd.append('email', form.email);
+        fd.append('password', form.password || 'Student123!');
+        if (form.manzil) fd.append('address', form.manzil);
+        if (isoDate) fd.append('birth_date', isoDate);
+        // Tanlangan guruh IDlarini qo'shamiz
+        (form.guruhIds || []).forEach(id => fd.append('groups[]', id));
+
         const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/students', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            full_name: form.name.trim(),
-            phone: cleanPhone,
-            email: form.email || null,
-            password: form.password || 'Student123!', 
-            address: form.manzil || '',
-            birth_date: isoDate,
-          })
+          headers: { Authorization: `Bearer ${token}` },
+          body: fd,
         });
-        
+
         if (res.ok) {
           setRefresh(r => r + 1);
         } else {
@@ -353,15 +352,15 @@ const Students = () => {
                 availableGroups
                   .filter(g => g.name.toLowerCase().includes(groupSearch.toLowerCase()))
                   .map(group => {
-                    const isSelected = tempSelectedGroups.includes(group.name);
+                    const isSelected = tempSelectedGroups.some(g => g.id === group.id);
                     return (
                       <div
                         key={group.id}
                         onClick={() => {
                           setTempSelectedGroups(prev =>
-                            prev.includes(group.name)
-                              ? prev.filter(n => n !== group.name)
-                              : [...prev, group.name]
+                            prev.some(g => g.id === group.id)
+                              ? prev.filter(g => g.id !== group.id)
+                              : [...prev, { id: group.id, name: group.name }]
                           );
                         }}
                         className="px-6 py-3 hover:bg-[#f9fafb] transition-colors cursor-pointer flex items-center gap-3"
@@ -395,8 +394,10 @@ const Students = () => {
             </button>
             <button
               onClick={() => {
-                // Saqlash — vaqtinchalik tanlangan guruhlarni form ga o'tkazish
-                setForm(p => ({ ...p, guruh: tempSelectedGroups.join(', ') }));
+                // Saqlash — tanlangan guruhlar nomi va IDlarini form ga o'tkazish
+                const names = tempSelectedGroups.map(g => g.name).join(', ');
+                const ids = tempSelectedGroups.map(g => g.id);
+                setForm(p => ({ ...p, guruh: names, guruhIds: ids }));
                 setGroupsModalOpen(false);
                 closeModal('groups-selection');
                 setGroupSearch('');
@@ -467,7 +468,13 @@ const Students = () => {
               type="button"
               onClick={(e) => {
                 e.preventDefault();
-                const current = form.guruh ? form.guruh.split(',').map(g => g.trim()).filter(Boolean) : [];
+                // Mavjud tanlangan guruhlarni {id, name} formatida qayta tiklash
+                const currentNames = form.guruh ? form.guruh.split(',').map(g => g.trim()).filter(Boolean) : [];
+                const currentIds = form.guruhIds || [];
+                const current = currentNames.map((name, idx) => ({
+                  id: currentIds[idx] ?? (availableGroups.find(g => g.name === name)?.id ?? null),
+                  name,
+                })).filter(g => g.id !== null);
                 setTempSelectedGroups(current);
                 setGroupSearch('');
                 setGroupsModalOpen(true);
@@ -486,8 +493,16 @@ const Students = () => {
                     <button 
                       type="button" 
                       onClick={() => {
-                        const updated = form.guruh.split(',').map(item => item.trim()).filter(item => item !== g).join(', ');
-                        setForm(p => ({ ...p, guruh: updated }));
+                        const updatedNames = form.guruh.split(',').map(item => item.trim()).filter(item => item !== g).join(', ');
+                        // Mos keluvchi guruh IDsini topib o'chirish
+                        const removedGroup = availableGroups.find(ag => ag.name === g);
+                        const updatedIds = removedGroup
+                          ? (form.guruhIds || []).filter(id => id !== removedGroup.id)
+                          : (form.guruhIds || []).filter((_, i) => {
+                              const names = form.guruh.split(',').map(n => n.trim()).filter(Boolean);
+                              return names[i] !== g;
+                            });
+                        setForm(p => ({ ...p, guruh: updatedNames, guruhIds: updatedIds }));
                       }} 
                       className="bg-transparent border-none text-[#7c4dff] font-bold cursor-pointer hover:text-red-500 text-[13px] leading-none ml-1"
                     >
