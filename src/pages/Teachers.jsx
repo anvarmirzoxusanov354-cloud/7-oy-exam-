@@ -45,12 +45,12 @@ const Teachers = () => {
   const [showArchived, setShowArchived] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Fetch teachers from API
+  // Fetch teachers from API — GET /api/v1/teachers
   useEffect(() => {
     const fetchTeachers = async () => {
       try {
         const token = localStorage.getItem('accessToken');
-        const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/users/admin', {
+        const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/teachers', {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.status === 401) {
@@ -61,21 +61,41 @@ const Teachers = () => {
         }
         if (res.ok) {
           const data = await res.json();
-          console.log('Teachers fetch success:', data);
-          const list = Array.isArray(data) ? data : (data.data || data.users || data.admins || []);
+          console.log('Teachers API response:', data);
+          // Barcha mumkin bo'lgan response formatlarni qo'llab-quvvatlash
+          let list = [];
+          if (Array.isArray(data)) list = data;
+          else if (data && Array.isArray(data.data)) list = data.data;
+          else if (data && Array.isArray(data.teachers)) list = data.teachers;
+          else if (data && Array.isArray(data.items)) list = data.items;
+          else if (data && Array.isArray(data.results)) list = data.results;
+          else if (data && data.data && Array.isArray(data.data.items)) list = data.data.items;
+
           const mapped = list.map((u, i) => ({
             id: u.id || u._id || i + 1,
-            name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.name || u.fullName || '',
-            avatar: u.avatar || u.image || null,
-            guruh: u.group || u.address || u.guruh || '',
+            name: u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.name || u.fullName || '',
+            avatar: u.photo || u.avatar || u.image || null,
+            guruh: u.groups && u.groups.length > 0
+              ? (typeof u.groups[0] === 'object' ? (u.groups[0].name || '') : u.groups[0])
+              : (u.group || u.address || ''),
             phone: u.phone || '',
             email: u.email || '',
-            born: u.birth_date || u.birthDate || u.born || '',
-            created: u.createdAt || u.created_at
+            born: (() => {
+              const raw = u.birth_date || u.birthDate || u.born || '';
+              if (!raw) return '';
+              try {
+                const d = new Date(raw);
+                if (isNaN(d)) return raw;
+                return d.toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
+              } catch { return raw; }
+            })(),
+            created: (u.createdAt || u.created_at)
               ? new Date(u.createdAt || u.created_at).toLocaleDateString('ru-RU')
               : '',
             coin: u.coin || 0,
-            labels: u.labels || [],
+            labels: u.groups
+              ? u.groups.map(g => typeof g === 'object' ? (g.name || '') : g)
+              : [],
             jinsi: u.gender || '',
             selected: false,
             archived: false,
@@ -158,30 +178,27 @@ const Teachers = () => {
         guruh: form.guruhlar[0] || '', labels: form.guruhlar, jinsi: form.jinsi,
       } : t));
     } else {
-      // Yangi o'qituvchi — POST API ga yuboriladi
+      // Yangi o'qituvchi — POST /api/v1/teachers
       try {
         const token = localStorage.getItem('accessToken');
-        const nameParts = form.name.trim().split(' ');
-        const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/users/admin', {
+        const formData = new FormData();
+        formData.append('full_name', form.name.trim());
+        formData.append('phone', form.phone);
+        if (form.email) formData.append('email', form.email);
+        if (form.parol) formData.append('password', form.parol);
+        if (form.born) formData.append('address', form.born);
+
+        const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/teachers', {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            first_name: nameParts[0] || '',
-            last_name: nameParts.slice(1).join(' ') || '',
-            password: form.parol || '',
-            phone: form.phone,
-            email: form.email,
-            address: form.guruhlar[0] || '',
-          }),
+          body: formData,
         });
         if (res.ok) {
           const saved = await res.json();
           const newT = {
             id: saved.id || saved._id || Date.now(),
-
             name: form.name.trim(),
             avatar: null,
             email: form.email,

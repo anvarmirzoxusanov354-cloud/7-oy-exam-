@@ -17,7 +17,8 @@ const Sidebar = ({ onClose, isCollapsed }) => {
 
   const getLinkClass = (path) => {
     const baseClass = `flex items-center ${isCollapsed ? 'justify-center' : 'gap-3 px-4'} py-3 rounded-xl transition-all `;
-    if (location.pathname === path) {
+    const isActive = path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+    if (isActive) {
       return baseClass + "bg-[#7c4dff] text-white";
     }
     return baseClass + "text-gray-500 hover:bg-gray-50";

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useModal } from '../context/ModalContext';
 import {
   AddOutlined, DeleteOutlineOutlined, EditOutlined,
   SearchOutlined, FilterListOutlined, ArchiveOutlined,
@@ -25,6 +26,7 @@ const Avatar = ({ name }) => (
 const LIMIT = 5;
 
 const Students = () => {
+  const { openModal, closeModal, isModalOpen } = useModal();
   const [students, setStudents] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [page, setPage]         = useState(1);
@@ -32,12 +34,62 @@ const Students = () => {
 
   const [search, setSearch]         = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [groupsModalOpen, setGroupsModalOpen] = useState(false);
+  const [groupSearch, setGroupSearch] = useState('');
+  const [tempSelectedGroups, setTempSelectedGroups] = useState([]);
   const [editId, setEditId]         = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [filterGuruh, setFilterGuruh] = useState('');
   const [form, setForm] = useState({ name: '', phone: '+998', email: '', born: '', guruh: '', manzil: '', avatarName: '', password: '' });
   const fileInputRef = useRef(null);
+
+  const [availableGroups, setAvailableGroups] = useState([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+
+  // Fetch groups from API
+  useEffect(() => {
+    const fetchGroups = async () => {
+      setGroupsLoading(true);
+      try {
+        const token = localStorage.getItem('accessToken');
+        const res = await fetch(
+          `https://najot-edu.softwareengineer.uz/api/v1/groups/all?page=1&limit=1000`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          console.log('Groups API response:', data);
+          // Backend javobini arrayga o'tkazamiz — barcha mumkin formatlar
+          let list = [];
+          if (Array.isArray(data)) list = data;
+          else if (data && Array.isArray(data.data)) list = data.data;
+          else if (data && data.data && Array.isArray(data.data.items)) list = data.data.items;
+          else if (data && Array.isArray(data.items)) list = data.items;
+          else if (data && Array.isArray(data.groups)) list = data.groups;
+          else if (data && Array.isArray(data.results)) list = data.results;
+
+          const mapped = list.map(g => ({
+            id: g.id || g._id,
+            name: g.name || g.group_name || g.title || 'Nomsiz guruh',
+          }));
+          setAvailableGroups(mapped);
+        } else {
+          console.error('Groups API xatosi:', res.status);
+          setAvailableGroups([]);
+        }
+      } catch (e) {
+        console.error('Groups fetch error:', e);
+        setAvailableGroups([]);
+      } finally {
+        setGroupsLoading(false);
+      }
+    };
+    if (groupsModalOpen) {
+      fetchGroups();
+    }
+  }, [groupsModalOpen]);
+
 
   // Fetch students from API
   useEffect(() => {
@@ -46,7 +98,7 @@ const Students = () => {
       try {
         const token = localStorage.getItem('accessToken');
         const res = await fetch(
-          `https://najot-edu.softwareengineer.uz/api/v1/students?limit=1000`,
+          `https://najot-edu.softwareengineer.uz/api/v1/students?page=1&limit=1000`,
           { headers: { Authorization: `Bearer ${token}` } }
         );
         if (res.status === 401) {
@@ -57,7 +109,7 @@ const Students = () => {
         }
         if (res.ok) {
           const data = await res.json();
-          console.log('Students API fetch response:', data); // Xatoni topish uchun log
+          console.log('Students API fetch response:', data);
 
           // Backenddan kelgan data formatini aniqlash va array'ni olish
           let list = [];
@@ -65,15 +117,22 @@ const Students = () => {
           else if (Array.isArray(data.data)) list = data.data;
           else if (Array.isArray(data.students)) list = data.students;
           else if (Array.isArray(data.items)) list = data.items;
+          else if (Array.isArray(data.results)) list = data.results;
           else if (data.data && Array.isArray(data.data.students)) list = data.data.students;
           else if (data.data && Array.isArray(data.data.items)) list = data.data.items;
+          else if (data.data && Array.isArray(data.data.data)) list = data.data.data;
+          else if (data.data && typeof data.data === 'object') {
+            // {data: {data: [], total: N}} kabi nested format
+            const inner = Object.values(data.data).find(v => Array.isArray(v));
+            if (inner) list = inner;
+          }
 
-          const total = data.total || data.totalCount || data.count || (data.data && data.data.total) || list.length;
-          
+          console.log('Parsed students list:', list.length, 'ta');
+
           const mapped = list.map((s, i) => ({
             id: s.id || s._id || i + 1,
-            name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.name || s.fullName || '',
-            guruhlar: s.groups ? s.groups.map(g => g.name || g) : (s.group ? [s.group] : []),
+            name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.name || s.fullName || s.full_name || '',
+            guruhlar: s.groups ? s.groups.map(g => typeof g === 'object' ? (g.name || '') : g) : (s.group ? [s.group] : []),
             phone: s.phone || '',
             email: s.email || '',
             born: (() => {
@@ -133,7 +192,8 @@ const Students = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) return;
-    const guruhlar = form.guruh.split(',').map(g => g.trim()).filter(Boolean);
+    const guruhlar = (form.guruh || '').split(',').map(g => g.trim()).filter(Boolean);
+    
     if (editId !== null) {
       // Local edit
       setStudents(p => p.map(s => s.id === editId ? { ...s, name: form.name.trim(), phone: form.phone, email: form.email, born: form.born, guruhlar, manzil: form.manzil } : s));
@@ -142,15 +202,35 @@ const Students = () => {
       try {
         const token = localStorage.getItem('accessToken');
         
-       
         let isoDate = null;
         if (form.born) {
-          const parts = form.born.split('.');
+          // Normalize separators to dot
+          const cleanBorn = form.born.replace(/\//g, '.');
+          const parts = cleanBorn.split('.');
           if (parts.length === 3) {
-            isoDate = `${parts[2]}-${parts[1]}-${parts[0]}T00:00:00.000Z`;
-          } else {
-            try { isoDate = new Date(form.born).toISOString(); } catch { /* ignore */ }
+            const day = parts[0].padStart(2, '0');
+            const month = parts[1].padStart(2, '0');
+            const year = parts[2];
+            if (year.length === 4 && day.length === 2 && month.length === 2) {
+              isoDate = `${year}-${month}-${day}T00:00:00.000Z`;
+            }
           }
+          if (!isoDate) {
+            try { 
+              const d = new Date(form.born);
+              if (!isNaN(d)) {
+                isoDate = d.toISOString();
+              }
+            } catch { /* ignore */ }
+          }
+        }
+
+        // Clean phone number format
+        let cleanPhone = form.phone.replace(/[\s\(\)\-]/g, '');
+        if (cleanPhone.startsWith('998') && cleanPhone.length === 12) {
+          cleanPhone = '+' + cleanPhone;
+        } else if (!cleanPhone.startsWith('+') && cleanPhone.length === 9) {
+          cleanPhone = '+998' + cleanPhone;
         }
 
         const res = await fetch('https://najot-edu.softwareengineer.uz/api/v1/students', {
@@ -161,8 +241,8 @@ const Students = () => {
           },
           body: JSON.stringify({
             full_name: form.name.trim(),
-            phone: form.phone,
-            email: form.email,
+            phone: cleanPhone,
+            email: form.email || null,
             password: form.password || 'Student123!', 
             address: form.manzil || '',
             birth_date: isoDate,
@@ -170,7 +250,6 @@ const Students = () => {
         });
         
         if (res.ok) {
-          // Muvaffaqiyatli saqlandi, ro'yxatni yangilash uchun fetch qildiramiz
           setRefresh(r => r + 1);
         } else {
           let errMsg = 'Xatolik yuz berdi!';
@@ -203,10 +282,137 @@ const Students = () => {
   return (
     <div className="p-2 sm:p-4 lg:p-6 bg-[#f1f5f9] h-full flex flex-col overflow-hidden">
 
+      {/* Groups Modal Overlay */}
+      {groupsModalOpen && (
+        <div onClick={() => { setGroupsModalOpen(false); closeModal('groups-selection'); }}
+          className="fixed inset-0 z-[1250] bg-black/40 backdrop-blur-[2px] flex items-center justify-center transition-opacity duration-300" />
+      )}
+
+      {/* Groups Selection Modal - Centered */}
+      <div className={`fixed inset-0 z-[1260] flex items-center justify-center pointer-events-none transition-opacity duration-300 ${groupsModalOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0'}`}>
+        <div className="bg-white rounded-[16px] shadow-[0_10px_40px_rgba(0,0,0,0.15)] max-w-[520px] w-full mx-4 overflow-hidden">
+          {/* Modal Header */}
+          <div className="px-6 py-6 border-b border-[#e5e7eb]">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="m-0 text-[20px] font-bold text-[#1a1a2e] mb-2">Guruhlarga biriktirish</h2>
+                <p className="m-0 text-[13px] text-[#6b7280]">Bitta yoki bir nechta guruhni tanlang</p>
+              </div>
+              <button
+                onClick={() => {
+                  setGroupsModalOpen(false);
+                  closeModal('groups-selection');
+                  setGroupSearch('');
+                }}
+                className="bg-transparent border-none cursor-pointer text-[#9ca3af] hover:text-[#1a1a2e] p-0.5"
+              >
+                <CloseOutlined style={{ fontSize: 20 }} />
+              </button>
+            </div>
+          </div>
+
+          {/* Search Input */}
+          <div className="px-6 py-4 border-b border-[#e5e7eb]">
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Guruh qidirish..."
+                value={groupSearch}
+                onChange={(e) => setGroupSearch(e.target.value)}
+                className="w-full px-4 py-2.5 pl-10 bg-[#f9fafb] border border-[#e5e7eb] rounded-[10px] text-[13px] text-[#1a1a2e] placeholder-[#9ca3af] focus:outline-none focus:border-[#7c4dff] focus:bg-white transition-colors"
+              />
+              <SearchOutlined
+                style={{
+                  fontSize: 16,
+                  position: 'absolute',
+                  left: 12,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: '#9ca3af',
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Groups List */}
+          <div className="max-h-[300px] overflow-y-auto border-b border-[#e5e7eb]">
+            <div className="divide-y divide-[#e5e7eb]">
+              {groupsLoading ? (
+                <div className="px-6 py-8 text-center text-[#9ca3af] text-[13px] flex items-center justify-center gap-2">
+                  <svg className="animate-spin h-4 w-4 text-[#7c4dff]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                  </svg>
+                  Guruhlar yuklanmoqda...
+                </div>
+              ) : availableGroups.filter(g => g.name.toLowerCase().includes(groupSearch.toLowerCase())).length === 0 ? (
+                <div className="px-6 py-8 text-center text-[#9ca3af] text-[13px]">
+                  {availableGroups.length === 0 ? 'Guruhlar mavjud emas yoki yuklanmadi' : 'Guruhlar topilmadi'}
+                </div>
+              ) : (
+                availableGroups
+                  .filter(g => g.name.toLowerCase().includes(groupSearch.toLowerCase()))
+                  .map(group => {
+                    const isSelected = tempSelectedGroups.includes(group.name);
+                    return (
+                      <div
+                        key={group.id}
+                        onClick={() => {
+                          setTempSelectedGroups(prev =>
+                            prev.includes(group.name)
+                              ? prev.filter(n => n !== group.name)
+                              : [...prev, group.name]
+                          );
+                        }}
+                        className="px-6 py-3 hover:bg-[#f9fafb] transition-colors cursor-pointer flex items-center gap-3"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {}}
+                          className="w-4 h-4 rounded border-[#d1d5db] text-[#7c4dff] cursor-pointer accent-[#7c4dff]"
+                        />
+                        <span className="text-[13px] text-[#1a1a2e] font-medium">{group.name}</span>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="px-6 py-4 flex gap-3 justify-end bg-[#f9fafb]">
+            <button
+              onClick={() => {
+                // Bekor qilish — o'zgarishlarni saqlama
+                setGroupsModalOpen(false);
+                closeModal('groups-selection');
+                setGroupSearch('');
+              }}
+              className="px-6 py-2 rounded-[10px] border border-[#d1d5db] bg-white text-[#1a1a2e] font-semibold text-[13px] hover:bg-[#f3f4f6] transition-colors cursor-pointer"
+            >
+              Bekor qilish
+            </button>
+            <button
+              onClick={() => {
+                // Saqlash — vaqtinchalik tanlangan guruhlarni form ga o'tkazish
+                setForm(p => ({ ...p, guruh: tempSelectedGroups.join(', ') }));
+                setGroupsModalOpen(false);
+                closeModal('groups-selection');
+                setGroupSearch('');
+              }}
+              className="px-6 py-2 rounded-[10px] bg-gradient-to-r from-[#7c4dff] to-[#5b7fff] text-white font-semibold text-[13px] hover:shadow-md transition-all cursor-pointer border-none"
+            >
+              Saqlash
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Drawer overlay */}
       {drawerOpen && (
         <div onClick={() => { setDrawerOpen(false); resetForm(); }}
-          className="fixed inset-0 z-[1100] bg-black/20" />
+          className="fixed inset-0 z-[1100] bg-black/35 backdrop-blur-[2px] transition-opacity duration-300" />
       )}
 
       {/* Slide-out Drawer */}
@@ -257,10 +463,40 @@ const Students = () => {
           </div>
           <div className="mb-4">
             <label className="block text-[13px] font-bold text-[#1a1a2e] mb-[8px]">Guruh</label>
-            <button className="w-full flex items-center justify-start gap-2 p-[12px_14px] rounded-[10px] border-[1.5px] border-[#e5e7eb] bg-white cursor-pointer hover:border-[#7c4dff] transition-colors">
+            <button 
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                const current = form.guruh ? form.guruh.split(',').map(g => g.trim()).filter(Boolean) : [];
+                setTempSelectedGroups(current);
+                setGroupSearch('');
+                setGroupsModalOpen(true);
+                openModal('groups-selection', 'ltr');
+              }}
+              className="w-full flex items-center justify-start gap-2 p-[12px_14px] rounded-[10px] border-[1.5px] border-[#e5e7eb] bg-white cursor-pointer hover:border-[#7c4dff] transition-colors"
+            >
               <span className="text-[#7c4dff] font-bold text-[18px] leading-none mb-0.5">+</span>
               <span className="text-[#7c4dff] font-bold text-[14px]">Guruh qo'shish</span>
             </button>
+            {form.guruh && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {form.guruh.split(',').map(g => g.trim()).filter(Boolean).map((g, idx) => (
+                  <span key={idx} className="bg-[#ede9ff] text-[#7c4dff] text-[12px] font-bold px-2 py-0.5 rounded-[6px] flex items-center gap-1">
+                    {g}
+                    <button 
+                      type="button" 
+                      onClick={() => {
+                        const updated = form.guruh.split(',').map(item => item.trim()).filter(item => item !== g).join(', ');
+                        setForm(p => ({ ...p, guruh: updated }));
+                      }} 
+                      className="bg-transparent border-none text-[#7c4dff] font-bold cursor-pointer hover:text-red-500 text-[13px] leading-none ml-1"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="mb-4">
             <label className="block text-[13px] font-bold text-[#1a1a2e] mb-[8px]">Surati</label>
