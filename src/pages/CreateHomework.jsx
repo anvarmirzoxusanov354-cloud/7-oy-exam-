@@ -9,6 +9,7 @@ const CreateHomework = () => {
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [error, setError] = useState('');
 
   const subjects = [
     'Matematika',
@@ -42,8 +43,9 @@ const CreateHomework = () => {
   };
 
   const handleSave = async () => {
+    setError('');
     if (!subject.trim() || !description.trim()) {
-      alert('Iltimos, barcha maydonlarni to\'ldiring');
+      setError('Iltimos, barcha maydonlarni to\'ldiring');
       return;
     }
 
@@ -65,14 +67,15 @@ const CreateHomework = () => {
       });
 
       if (response.ok) {
+        setLoading(false);
         navigate(`/classes/${id}`);
       } else {
-        alert('Xatolik yuz berdi');
+        setError('Xatolik yuz berdi. Iltimos, qaytadan urinib ko\'ring.');
+        setLoading(false);
       }
     } catch (error) {
       console.error('Error:', error);
-      alert('Xatolik yuz berdi');
-    } finally {
+      setError('Xatolik yuz berdi. Iltimos, internet ulanishini tekshiring.');
       setLoading(false);
     }
   };
@@ -98,6 +101,22 @@ const CreateHomework = () => {
         </button>
         <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#1a1a2e' }}>Yangi uyga vazifa yaratish</h1>
       </div>
+
+      {/* Error Message */}
+      {error && (
+        <div style={{
+          marginBottom: '24px',
+          padding: '12px 16px',
+          background: '#fee2e2',
+          border: '1px solid #fecaca',
+          borderRadius: '8px',
+          color: '#dc2626',
+          fontSize: '13px',
+          fontWeight: 500
+        }}>
+          {error}
+        </div>
+      )}
 
       {/* Form Container */}
       <div style={{ maxWidth: '800px' }}>

@@ -283,7 +283,11 @@ const Students = () => {
 
       {/* Groups Modal Overlay */}
       {groupsModalOpen && (
-        <div onClick={() => { setGroupsModalOpen(false); closeModal('groups-selection'); }}
+        <div onClick={() => { 
+          setTempSelectedGroups([]); 
+          setGroupsModalOpen(false); 
+          closeModal('groups-selection'); 
+        }}
           className="fixed inset-0 z-[1250] bg-black/40 backdrop-blur-[2px] flex items-center justify-center transition-opacity duration-300" />
       )}
 
@@ -299,6 +303,7 @@ const Students = () => {
               </div>
               <button
                 onClick={() => {
+                  setTempSelectedGroups([]);
                   setGroupsModalOpen(false);
                   closeModal('groups-selection');
                   setGroupSearch('');
@@ -368,7 +373,14 @@ const Students = () => {
                         <input
                           type="checkbox"
                           checked={isSelected}
-                          onChange={() => {}}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            setTempSelectedGroups(prev =>
+                              prev.some(g => g.id === group.id)
+                                ? prev.filter(g => g.id !== group.id)
+                                : [...prev, { id: group.id, name: group.name }]
+                            );
+                          }}
                           className="w-4 h-4 rounded border-[#d1d5db] text-[#7c4dff] cursor-pointer accent-[#7c4dff]"
                         />
                         <span className="text-[13px] text-[#1a1a2e] font-medium">{group.name}</span>
@@ -384,6 +396,7 @@ const Students = () => {
             <button
               onClick={() => {
                 // Bekor qilish — o'zgarishlarni saqlama
+                setTempSelectedGroups([]);
                 setGroupsModalOpen(false);
                 closeModal('groups-selection');
                 setGroupSearch('');
@@ -468,7 +481,7 @@ const Students = () => {
               type="button"
               onClick={(e) => {
                 e.preventDefault();
-                // Mavjud tanlangan guruhlarni {id, name} formatida qayta tiklash
+                // Modal ochilganda tempSelectedGroups ni init qil
                 const currentNames = form.guruh ? form.guruh.split(',').map(g => g.trim()).filter(Boolean) : [];
                 const currentIds = form.guruhIds || [];
                 const current = currentNames.map((name, idx) => ({
